@@ -84,10 +84,29 @@ function shutdown(code) {
   if (exiting) return;
   exiting = true;
   clearTimeout(startupTimer);
-  for (const child of children) {
-    if (!child.killed) child.kill('SIGTERM');
+
+  let remaining = children.length;
+  const fallback = setTimeout(() => process.exit(code), 3_000);
+  fallback.unref?.();
+
+  if (remaining === 0) {
+    process.exit(code);
+    return;
   }
-  process.exitCode = code;
+
+  for (const child of children) {
+    if (child.exitCode !== null || child.signalCode !== null) {
+      remaining -= 1;
+      continue;
+    }
+    child.once('exit', () => {
+      remaining -= 1;
+      if (remaining === 0) process.exit(code);
+    });
+    child.kill('SIGTERM');
+  }
+
+  if (remaining === 0) process.exit(code);
 }
 
 process.on('SIGINT', () => shutdown(0));
